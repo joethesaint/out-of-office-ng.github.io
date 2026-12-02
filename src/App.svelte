@@ -1,25 +1,33 @@
 <script>
   import { onMount, tick } from 'svelte';
+  // Only the hero is in the entry bundle. Everything else loads when it nears
+  // the viewport, or on first use (the route pages, the drawer, the generator).
   import HeaderBar from './lib/HeaderBar.svelte';
   import Shallows from './lib/Shallows.svelte';
-  import Postcard from './lib/Postcard.svelte';
-  import RisingPhotos from './lib/RisingPhotos.svelte';
-  import EditionArchive from './lib/EditionArchive.svelte';
-  import PhotoShowcaseCarousel from './lib/PhotoShowcaseCarousel.svelte';
-  import Playlist from './lib/Playlist.svelte';
-  import PageFooter from './lib/PageFooter.svelte';
-  import Tickets from './lib/Tickets.svelte';
-  import ScheduleFAQ from './lib/ScheduleFAQ.svelte';
-  import AboutEvent from './lib/AboutEvent.svelte';
-  import EventTrail from './lib/EventTrail.svelte';
-  import RsvpDrawer from './lib/RsvpDrawer.svelte';
   import ScrollReveal from './lib/ScrollReveal.svelte';
+  import LazySection from './lib/LazySection.svelte';
+  import { forceMountBelow } from './lib/lazyStore.js';
+  const loadPostcard = () => import('./lib/Postcard.svelte');
+  const loadRisingPhotos = () => import('./lib/RisingPhotos.svelte');
+  const loadEditionArchive = () => import('./lib/EditionArchive.svelte');
+  const loadPhotoShowcase = () => import('./lib/PhotoShowcaseCarousel.svelte');
+  const loadScheduleFAQ = () => import('./lib/ScheduleFAQ.svelte');
+  const loadTickets = () => import('./lib/Tickets.svelte');
+  const loadPlaylist = () => import('./lib/Playlist.svelte');
+  const loadFooter = () => import('./lib/PageFooter.svelte');
+  const loadAbout = () => import('./lib/AboutEvent.svelte');
+  const loadTrail = () => import('./lib/EventTrail.svelte');
+  const loadDrawer = () => import('./lib/RsvpDrawer.svelte');
   // Games Day props load after first paint so three.js stays off the critical path.
   const loadGameProps = () => import('./lib/GameProps.svelte');
   // Loaded on first open, so the generator's code is not in the first page load.
   const loadOooGen = () => import('./lib/OooGeneratorModal.svelte');
 
+  // The drawer also mounts when Paystack sends the visitor back with a reference.
+  const hasPaymentReturn = typeof window !== 'undefined' && /[?&](reference|trxref)=/.test(window.location.search);
   let isDrawerOpen = false;
+  let drawerMounted = hasPaymentReturn;
+  $: if (isDrawerOpen) drawerMounted = true;
   let isOooGenOpen = false;
   let oooGenMounted = false;
   $: if (isOooGenOpen) oooGenMounted = true;
@@ -36,6 +44,16 @@
       : homeTitle;
   }
 
+  // A lazy section may still be loading after a forced mount: wait a few frames for it.
+  async function waitForId(id, frames = 180) {
+    for (let i = 0; i < frames; i++) {
+      const el = document.getElementById(id);
+      if (el) return el;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    return null;
+  }
+
   async function positionRoute(focus = true) {
     await tick();
     const match = /^#\/trail\/(0x0[1-4])$/.exec(currentRoute);
@@ -47,11 +65,13 @@
       window.scrollTo({ top: 0, behavior: 'instant' });
       if (focus) document.querySelector('h1')?.focus({ preventScroll: true });
     } else {
-      const target = document.getElementById(currentRoute.slice(1));
+      const target = await waitForId(currentRoute.slice(1));
       target?.scrollIntoView({ behavior: 'instant', block: 'start' });
     }
   }
   onMount(() => {
+    // A #hash link may point at a section that is not mounted yet.
+    if (window.location.hash) forceMountBelow.set(true);
     const previousRestoration = history.scrollRestoration;
     history.scrollRestoration = 'manual';
     let mounted = true;
@@ -64,6 +84,7 @@
   });
 
   async function onHashChange() {
+    if (window.location.hash) forceMountBelow.set(true);
     const previousRoute = currentRoute;
     currentRoute = window.location.hash || '#/';
     isDrawerOpen = false;
@@ -72,6 +93,7 @@
   }
 
   function scrollToContent() {
+    forceMountBelow.set(true);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.getElementById('content-start')?.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth' });
   }
@@ -80,30 +102,30 @@
 <svelte:window on:hashchange={onHashChange} />
 
 {#if currentRoute === '#/about'}
-  <AboutEvent />
+  {#await loadAbout() then { default: AboutEvent }}<AboutEvent />{/await}
 {:else if trailMatch}
-  <EventTrail activeEdition={trailMatch[1] || null} onOpenDrawer={openDrawer} />
+  {#await loadTrail() then { default: EventTrail }}<EventTrail activeEdition={trailMatch[1] || null} onOpenDrawer={openDrawer} />{/await}
 {:else}
   <a class="skip-link" href="#content-start">Skip to content</a>
   <HeaderBar onOpenDrawer={openDrawer} />
   
   <main id="top">
-    <Shallows onOpenOooGen={openOooGen} onScrollToContent={scrollToContent} onScrollToArchive={() => document.getElementById('past-editions')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })} />
+    <Shallows onOpenOooGen={openOooGen} onScrollToContent={scrollToContent} onScrollToArchive={() => { forceMountBelow.set(true); waitForId('past-editions').then((el) => el?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })); }} />
 
     <div id="content-start" tabindex="-1">
-      <ScrollReveal animate={false} let:visible><Postcard {visible} /></ScrollReveal>
-      <RisingPhotos />
-      <ScrollReveal><EditionArchive /></ScrollReveal>
-      <ScrollReveal><PhotoShowcaseCarousel /></ScrollReveal>
-      <ScheduleFAQ />
-      <ScrollReveal let:visible><Tickets {visible} onOpenDrawer={openDrawer} /></ScrollReveal>
-      <ScrollReveal let:visible><Playlist {visible} /></ScrollReveal>
+      <ScrollReveal animate={false} let:visible><LazySection load={loadPostcard} props={{ visible }} /></ScrollReveal>
+      <LazySection load={loadRisingPhotos} />
+      <ScrollReveal><LazySection load={loadEditionArchive} /></ScrollReveal>
+      <ScrollReveal><LazySection load={loadPhotoShowcase} /></ScrollReveal>
+      <LazySection load={loadScheduleFAQ} />
+      <ScrollReveal let:visible><LazySection load={loadTickets} props={{ visible, onOpenDrawer: openDrawer }} /></ScrollReveal>
+      <ScrollReveal let:visible><LazySection load={loadPlaylist} props={{ visible }} /></ScrollReveal>
     </div>
   </main>
-  <PageFooter />
+  <LazySection load={loadFooter} />
   {#await loadGameProps() then { default: GameProps }}<GameProps />{/await}
 
 {/if}
 
-<RsvpDrawer isOpen={isDrawerOpen} onClose={() => isDrawerOpen = false} />
+{#if drawerMounted}{#await loadDrawer() then { default: RsvpDrawer }}<RsvpDrawer isOpen={isDrawerOpen} onClose={() => isDrawerOpen = false} />{/await}{/if}
 {#if oooGenMounted}{#await loadOooGen() then { default: OooGeneratorModal }}<OooGeneratorModal isOpen={isOooGenOpen} onClose={() => isOooGenOpen = false} />{/await}{/if}
