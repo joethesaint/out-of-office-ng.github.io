@@ -4,6 +4,7 @@
   import { cubicIn, cubicOut } from 'svelte/easing';
   import { dialogDuration } from './motion.js';
   import { dialogFocus } from './dialogFocus.js';
+  import { savedUtm } from './utm.js';
   import { SALES_MODE, NEXT_EVENT } from './sales.js';
 
   const salesOpen = SALES_MODE === 'open';
@@ -68,7 +69,8 @@
         body: JSON.stringify({
           tierId: selectedTierId,
           name: attendeeName.trim(),
-          email: attendeeEmail.trim()
+          email: attendeeEmail.trim(),
+          utm: savedUtm()
         })
       });
       const data = await res.json().catch(() => ({}));

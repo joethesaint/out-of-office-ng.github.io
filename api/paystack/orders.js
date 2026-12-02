@@ -3,6 +3,18 @@
 import { findTier } from './tiers.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'];
+
+// Keeps only the four campaign tags, short strings. Stored for attribution only.
+export function sanitizeUtm(input) {
+  const out = {};
+  if (!input || typeof input !== 'object') return out;
+  for (const key of UTM_KEYS) {
+    const value = typeof input[key] === 'string' ? input[key].trim().slice(0, 100) : '';
+    if (value) out[key] = value;
+  }
+  return out;
+}
 export const orderKey = (reference) => `order:${reference}`;
 
 export function json(body, status = 200) {
@@ -56,6 +68,7 @@ export async function initPayment({ body, paystack, store, tiers, callbackUrl })
     email,
     amountKobo: tier.amountKobo,
     currency: tier.currency,
+    utm: sanitizeUtm(body.utm),
     status: 'pending',
     pass: null
   });

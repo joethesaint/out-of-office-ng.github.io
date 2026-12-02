@@ -172,3 +172,16 @@ test('non-charge webhook events are ignored', async () => {
   assert.equal(res.status, 200);
   assert.equal((await res.json()).ignored, true);
 });
+
+test('init stores only the four UTM campaign tags, trimmed and capped', async () => {
+  const { store, call } = setup();
+  const res = await init(call, {
+    utm: { utm_source: ' instagram ', utm_campaign: 'games-day', evil: '<script>', utm_content: 'x'.repeat(500) }
+  });
+  const { reference } = await res.json();
+  const order = await store.get(orderKey(reference));
+  assert.equal(order.utm.utm_source, 'instagram');
+  assert.equal(order.utm.utm_campaign, 'games-day');
+  assert.equal(order.utm.utm_content.length, 100);
+  assert.equal('evil' in order.utm, false);
+});
