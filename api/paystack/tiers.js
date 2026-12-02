@@ -1,10 +1,10 @@
 // Ticket tiers for OOO 0x04: the server-side source of truth for prices.
-// Nothing here is confirmed. Every amount is TBA (null = not on sale), so
-// /pay/init refuses to start a payment until the owner sets a real amount.
-// Do not copy 0x03 prices or perks into this table.
+// Confirmed by J03: two tickets only. The site shows the same names and prices.
+// Prices are in kobo (NGN 1 = 100 kobo). No perks until the owner confirms copy.
+// Do not copy 0x03 tiers into this table.
 export const TIERS = {
-  explorer: { id: 'explorer', name: 'Explorer Pass (TBA)', amountKobo: null, currency: 'NGN' },
-  retreat: { id: 'retreat', name: 'Retreat Pass (TBA)', amountKobo: null, currency: 'NGN' }
+  standard: { id: 'standard', name: 'Standard Ticket', amountKobo: 1500000, currency: 'NGN' },
+  couple: { id: 'couple', name: 'Couple Ticket', amountKobo: 3000000, currency: 'NGN' }
 };
 
 export function findTier(id, tiers = TIERS) {

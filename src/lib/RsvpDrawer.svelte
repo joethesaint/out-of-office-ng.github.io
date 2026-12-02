@@ -17,7 +17,7 @@
   const API_BASE = (import.meta.env.VITE_PAY_API_BASE || '').replace(/\/$/, '');
 
   let step = 1;
-  let selectedTierId = 'explorer';
+  let selectedTierId = 'standard';
   let attendeeName = '';
   let attendeeEmail = '';
   // The pass is shown only from the server's answer (/pay/verify). Never built here.
@@ -35,11 +35,11 @@
   let copiedTimer;
   onDestroy(() => clearTimeout(copiedTimer));
 
-  // Names only. Price and inclusions are TBA until the owner confirms them.
-  // The server's tiers table (api/paystack/tiers.js) is what actually charges.
+  // Names and prices as confirmed by J03. The server's tiers table
+  // (api/paystack/tiers.js) is what actually charges and must match these.
   const TIERS = [
-    { id: 'explorer', name: 'Explorer Pass', price: 'Price TBA' },
-    { id: 'retreat', name: 'Retreat Pass', price: 'Price TBA' }
+    { id: 'standard', name: 'Standard Ticket', price: '₦15,000' },
+    { id: 'couple', name: 'Couple Ticket', price: '₦30,000' }
   ];
 
   const VERIFY_MESSAGES = {

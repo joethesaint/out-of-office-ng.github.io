@@ -11,9 +11,13 @@ const SECRET = 'sk_test_mock_not_a_real_key';
 const ENV = { PAYSTACK_SECRET_KEY: SECRET };
 const BASE = 'https://pay.test';
 
-// Tier with a test amount. The real table is all-TBA (null), tested separately.
+// Tier with a test amount, so tests never depend on the real prices.
 const TEST_TIERS = {
-  explorer: { id: 'explorer', name: 'Explorer Pass (test)', amountKobo: 150000, currency: 'NGN' }
+  standard: { id: 'standard', name: 'Standard Ticket (test)', amountKobo: 150000, currency: 'NGN' }
+};
+// The real table, as J03 confirmed it.
+const TBA_TIERS = {
+  standard: { id: 'standard', name: 'Standard Ticket', amountKobo: null, currency: 'NGN' }
 };
 
 function fakePaystack({ verifyData = (ref) => ({ status: 'success', reference: ref, amount: 150000, currency: 'NGN' }) } = {}) {
@@ -43,7 +47,7 @@ const init = (call, extra = {}) =>
   call(new Request(`${BASE}/pay/init`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ tierId: 'explorer', name: 'Ada', email: 'ada@example.com', ...extra })
+    body: JSON.stringify({ tierId: 'standard', name: 'Ada', email: 'ada@example.com', ...extra })
   }));
 
 const verify = (call, reference) => call(new Request(`${BASE}/pay/verify?reference=${encodeURIComponent(reference)}`));
@@ -66,8 +70,17 @@ async function startOrder(call) {
   return (await res.json()).reference;
 }
 
+test('the real tier table has the two confirmed 0x04 tickets and prices', async () => {
+  const { TIERS } = await import('./tiers.js');
+  assert.deepEqual(Object.keys(TIERS).sort(), ['couple', 'standard']);
+  assert.equal(TIERS.standard.amountKobo, 1500000);
+  assert.equal(TIERS.couple.amountKobo, 3000000);
+  assert.equal(TIERS.standard.currency, 'NGN');
+  assert.equal(TIERS.couple.currency, 'NGN');
+});
+
 test('init refuses while prices are TBA and never calls Paystack', async () => {
-  const { paystack, call } = setup({ tiers: { explorer: { id: 'explorer', name: 'Explorer Pass (TBA)', amountKobo: null, currency: 'NGN' } } });
+  const { paystack, call } = setup({ tiers: TBA_TIERS });
   const res = await init(call);
   assert.equal(res.status, 409);
   assert.equal((await res.json()).error, 'tickets_not_on_sale');
@@ -129,7 +142,7 @@ test('failed payment status is rejected and issues no pass', async () => {
 
 test('unknown reference is refused, so no pass can be made for a payment we did not start', async () => {
   const { paystack, call } = setup();
-  const res = await verify(call, 'OOO_explorer_not_ours');
+  const res = await verify(call, 'OOO_standard_not_ours');
   assert.equal(res.status, 404);
   assert.equal(paystack.calls.verify.length, 0);
 });
