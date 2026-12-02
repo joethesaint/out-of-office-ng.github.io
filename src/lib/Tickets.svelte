@@ -89,7 +89,7 @@
           </div>
           <div class="detail-block">
             <span class="detail-label">DATE</span>
-            <div>NOVEMBER &middot; TBA</div>
+            <div>20 DECEMBER &middot; VENUE TBA</div>
           </div>
           <div class="detail-block">
             <span class="detail-label">BOARDING</span>
@@ -113,11 +113,11 @@
           <div class="tier-selector">
             <button class="tier-btn" class:active={selectedTier === 'explorer'} on:click={() => selectedTier = 'explorer'}>
               <span class="tier-name">Explorer</span>
-              <span class="tier-price">&#8358;15,000</span>
+              <span class="tier-price">Price TBA</span>
             </button>
             <button class="tier-btn" class:active={selectedTier === 'retreat'} on:click={() => selectedTier = 'retreat'}>
               <span class="tier-name">Retreat</span>
-              <span class="tier-price">&#8358;20,000</span>
+              <span class="tier-price">Price TBA</span>
             </button>
           </div>
           <button class="claim-btn ui-action" on:click={openPass}>
@@ -126,7 +126,7 @@
           <div class="secure-text">Secured by Paystack</div>
         {:else}
           <div class="stub-header">PREVIEW · NOT AN ISSUED PASS</div>
-          <div class="seat-badge">0x04 · NOVEMBER</div>
+          <div class="seat-badge">0x04 · 20 DECEMBER</div>
           <p class="closed-copy">Not on sale yet.</p>
           <button class="claim-btn ui-action" on:click={openPass}>0x04 status &rarr;</button>
         {/if}

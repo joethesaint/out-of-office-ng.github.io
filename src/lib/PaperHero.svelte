@@ -12,7 +12,7 @@
   </div>
   <div class="hero-layout">
     <div class="wordmark">
-      <p class="edition">No. 04 <span>November 2026</span></p>
+      <p class="edition">No. 04 <span>20 December 2026</span></p>
       <h1 id="hero-title"><span>OUT</span><span class="connector">of</span><span>OFFICE</span></h1>
     </div>
     <div class="departure">
@@ -23,7 +23,7 @@
       {#if hasUpcomingDate}
         <CountdownTimer targetDateStr={eventDate} />
       {:else}
-        <p class="date">November · Exact date & venue TBA</p>
+        <p class="date">20 December 2026 · Venue TBA</p>
       {/if}
       <div class="postscript">
         <span aria-hidden="true">P.S.</span>
