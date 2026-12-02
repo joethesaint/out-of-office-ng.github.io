@@ -1,6 +1,7 @@
 // Core payment logic. A pass is created only here, and only after Paystack's
 // verify API says the money arrived for the right amount and currency.
 import { findTier } from './tiers.js';
+import { sendPurchase } from './meta-events.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'];
@@ -82,7 +83,7 @@ export async function initPayment({ body, paystack, store, tiers, callbackUrl })
 
 // Returns { httpStatus, body }. Replaying a reference returns the stored pass
 // without calling Paystack again, so each order gets exactly one pass code.
-export async function verifyAndIssue({ reference, paystack, store, tiers }) {
+export async function verifyAndIssue({ reference, paystack, store, tiers, meta }) {
   const order = typeof reference === 'string' ? await store.get(orderKey(reference)) : null;
   if (!order) return { httpStatus: 404, body: { error: 'unknown_reference' } };
   if (order.status === 'issued') return { httpStatus: 200, body: { status: 'issued', pass: order.pass } };
@@ -109,5 +110,7 @@ export async function verifyAndIssue({ reference, paystack, store, tiers }) {
     issuedAt: new Date().toISOString()
   };
   await store.put(orderKey(reference), { ...order, status: 'issued', pass });
+  // Ad conversion after the pass is saved. A failure here never changes the answer to the buyer.
+  if (meta) await sendPurchase({ order, reference, ...meta });
   return { httpStatus: 200, body: { status: 'issued', pass } };
 }

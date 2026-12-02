@@ -37,6 +37,8 @@ export async function handle(request, env = {}, deps = {}) {
   const paystack = deps.paystack ?? createPaystackApi({ secretKey, fetchImpl: deps.fetch });
   const tiers = deps.tiers ?? TIERS;
   const callbackUrl = deps.callbackUrl ?? env.PAYSTACK_CALLBACK_URL;
+  // Ad conversion (Meta Purchase) is off unless both secrets are set on the Worker.
+  const meta = { pixelId: env.META_PIXEL_ID, token: env.META_CAPI_TOKEN, fetchImpl: deps.fetch ?? fetch };
 
   let response;
   if (url.pathname === '/pay/init' && request.method === 'POST') {
@@ -50,10 +52,10 @@ export async function handle(request, env = {}, deps = {}) {
   } else if (url.pathname === '/pay/verify' && request.method === 'GET') {
     const reference = url.searchParams.get('reference');
     if (!reference) return withCors(json({ error: 'reference_required' }, 400), env);
-    const out = await verifyAndIssue({ reference, paystack, store, tiers });
+    const out = await verifyAndIssue({ reference, paystack, store, tiers, meta });
     response = json(out.body, out.httpStatus);
   } else if (url.pathname === '/pay/webhook' && request.method === 'POST') {
-    response = await handleWebhook({ request, secretKey, paystack, store, tiers });
+    response = await handleWebhook({ request, secretKey, paystack, store, tiers, meta });
   } else {
     response = json({ error: 'not_found' }, 404);
   }
@@ -61,7 +63,7 @@ export async function handle(request, env = {}, deps = {}) {
 }
 
 // Paystack calls this server-to-server, so it sends no CORS headers.
-async function handleWebhook({ request, secretKey, paystack, store, tiers }) {
+async function handleWebhook({ request, secretKey, paystack, store, tiers, meta }) {
   const raw = await request.text();
   const signature = request.headers.get('x-paystack-signature');
   if (!(await isValidSignature(raw, signature, secretKey))) {
@@ -80,7 +82,7 @@ async function handleWebhook({ request, secretKey, paystack, store, tiers }) {
 
   // Same path as /pay/verify, so the webhook and the browser can't disagree
   // and a replayed event returns the stored pass.
-  const out = await verifyAndIssue({ reference: event.data.reference, paystack, store, tiers });
+  const out = await verifyAndIssue({ reference: event.data.reference, paystack, store, tiers, meta });
   // 5xx makes Paystack retry; 4xx and 2xx are final answers.
   const status = out.httpStatus >= 500 ? 500 : 200;
   return json({ received: true, outcome: out.body.status ?? out.body.error }, status);

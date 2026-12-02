@@ -1,5 +1,6 @@
 // Requests to the /pay/* server (api/paystack). No UI here: each call returns
 // either a result or the message to show, so RsvpDrawer keeps its own state.
+import { trackCheckoutStart } from './pixel.js';
 export const CHECKOUT_DOWN = 'Checkout is unavailable. No pass was issued or payment taken.';
 export const VERIFY_UNREACHABLE = 'We could not reach the pass service. Try again in a minute.';
 export const VERIFY_FALLBACK =
@@ -14,6 +15,7 @@ export const VERIFY_MESSAGES = {
 // Asks the server to start a payment. The price is looked up there, never sent from here.
 // Resolves to { url } (send the visitor to Paystack) or { error }.
 export async function requestCheckout(apiBase, payload) {
+  trackCheckoutStart(payload.tierId);
   try {
     const res = await fetch(`${apiBase}/pay/init`, {
       method: 'POST',
