@@ -13,13 +13,16 @@
   import AboutEvent from './lib/AboutEvent.svelte';
   import EventTrail from './lib/EventTrail.svelte';
   import RsvpDrawer from './lib/RsvpDrawer.svelte';
-  import OooGeneratorModal from './lib/OooGeneratorModal.svelte';
   import ScrollReveal from './lib/ScrollReveal.svelte';
   // Games Day props load after first paint so three.js stays off the critical path.
   const loadGameProps = () => import('./lib/GameProps.svelte');
+  // Loaded on first open, so the generator's code is not in the first page load.
+  const loadOooGen = () => import('./lib/OooGeneratorModal.svelte');
 
   let isDrawerOpen = false;
   let isOooGenOpen = false;
+  let oooGenMounted = false;
+  $: if (isOooGenOpen) oooGenMounted = true;
   let currentRoute = typeof window !== 'undefined' ? window.location.hash || '#/' : '#/';
   
   const openDrawer = () => isDrawerOpen = true;
@@ -103,4 +106,4 @@
 {/if}
 
 <RsvpDrawer isOpen={isDrawerOpen} onClose={() => isDrawerOpen = false} />
-<OooGeneratorModal isOpen={isOooGenOpen} onClose={() => isOooGenOpen = false} />
+{#if oooGenMounted}{#await loadOooGen() then { default: OooGeneratorModal }}<OooGeneratorModal isOpen={isOooGenOpen} onClose={() => isOooGenOpen = false} />{/await}{/if}

@@ -5,6 +5,7 @@
   import { dialogDuration } from './motion.js';
   import { dialogFocus } from './dialogFocus.js';
   import { savedUtm } from './utm.js';
+  import { CHECKOUT_DOWN, requestCheckout, fetchPass } from './rsvpApi.js';
   import { SALES_MODE, NEXT_EVENT } from './sales.js';
 
   const salesOpen = SALES_MODE === 'open';
@@ -42,15 +43,7 @@
     { id: 'couple', name: 'Couple Ticket', price: '₦30,000' }
   ];
 
-  const VERIFY_MESSAGES = {
-    payment_not_successful: 'This payment did not go through. No pass was issued.',
-    amount_mismatch: 'The payment did not match the pass price, so no pass was issued. Contact the organisers with your reference.',
-    unknown_reference: 'We have no record of this payment, so no pass was issued.'
-  };
-
-  const CHECKOUT_DOWN = 'Checkout is unavailable. No pass was issued or payment taken.';
-
-  // Asks the server to start a payment. The price is looked up there, never sent from here.
+  // Asks the server to start a payment; on success the visitor goes to Paystack.
   async function startCheckout() {
     nameError = !attendeeName.trim();
     emailError = !attendeeEmail.trim();
@@ -62,32 +55,19 @@
     }
 
     paying = true;
-    try {
-      const res = await fetch(`${API_BASE}/pay/init`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          tierId: selectedTierId,
-          name: attendeeName.trim(),
-          email: attendeeEmail.trim(),
-          utm: savedUtm()
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.authorization_url) {
-        checkoutError = res.status === 409 ? 'Tickets are not on sale yet.' : CHECKOUT_DOWN;
-        return;
-      }
-      window.location.assign(data.authorization_url);
-    } catch {
-      checkoutError = CHECKOUT_DOWN;
-    } finally {
-      paying = false;
-    }
+    const out = await requestCheckout(API_BASE, {
+      tierId: selectedTierId,
+      name: attendeeName.trim(),
+      email: attendeeEmail.trim(),
+      utm: savedUtm()
+    });
+    paying = false;
+    if (out.error) checkoutError = out.error;
+    else window.location.assign(out.url);
   }
 
-  // Paystack sends the visitor back with a reference. Only the server can say
-  // the money arrived, so the pass appears only if /pay/verify says issued.
+  // Paystack sends the visitor back with a reference. The pass appears only if
+  // /pay/verify says issued.
   async function checkReturn() {
     const params = new URLSearchParams(window.location.search);
     const ref = params.get('reference') || params.get('trxref');
@@ -97,22 +77,14 @@
     verifying = true;
     verifyError = '';
     window.history.replaceState(null, '', window.location.pathname);
-    try {
-      const res = await fetch(`${API_BASE}/pay/verify?reference=${encodeURIComponent(ref)}`);
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.status === 'issued' && data.pass) {
-        confirmedPass = data.pass;
-        step = 3;
-      } else {
-        verifyError =
-          VERIFY_MESSAGES[data.error] ||
-          'We could not confirm this payment yet. Try again in a minute, or contact the organisers with your reference.';
-      }
-    } catch {
-      verifyError = 'We could not reach the pass service. Try again in a minute.';
-    } finally {
-      verifying = false;
+    const out = await fetchPass(API_BASE, ref);
+    if (out.pass) {
+      confirmedPass = out.pass;
+      step = 3;
+    } else {
+      verifyError = out.error;
     }
+    verifying = false;
   }
   onMount(checkReturn);
 
