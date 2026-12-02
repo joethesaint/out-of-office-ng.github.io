@@ -1,0 +1,200 @@
+// Run: node --test api/paystack/
+// Paystack is mocked: no network, no real keys. Every test goes through handle().
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { handle } from './handler.js';
+import { createMemoryStore } from './store.js';
+import { orderKey } from './orders.js';
+
+const SECRET = 'sk_test_mock_not_a_real_key';
+const ENV = { PAYSTACK_SECRET_KEY: SECRET };
+const BASE = 'https://pay.test';
+
+// Tier with a test amount, so tests never depend on the real prices.
+const TEST_TIERS = {
+  standard: { id: 'standard', name: 'Standard Ticket (test)', amountKobo: 150000, currency: 'NGN' }
+};
+// The real table, as J03 confirmed it.
+const TBA_TIERS = {
+  standard: { id: 'standard', name: 'Standard Ticket', amountKobo: null, currency: 'NGN' }
+};
+
+function fakePaystack({ verifyData = (ref) => ({ status: 'success', reference: ref, amount: 150000, currency: 'NGN' }) } = {}) {
+  const calls = { initialize: [], verify: [] };
+  return {
+    calls,
+    async initialize(payload) {
+      calls.initialize.push(payload);
+      return { ok: true, status: 200, json: { status: true, data: { authorization_url: 'https://checkout.paystack.test/abc', access_code: 'ac_abc' } } };
+    },
+    async verify(reference) {
+      calls.verify.push(reference);
+      return { ok: true, status: 200, json: { status: true, data: verifyData(reference) } };
+    }
+  };
+}
+
+function setup(opts = {}) {
+  const paystack = fakePaystack(opts.paystack);
+  const store = createMemoryStore();
+  const deps = { paystack, store, tiers: opts.tiers ?? TEST_TIERS };
+  const call = (request) => handle(request, ENV, deps);
+  return { paystack, store, call };
+}
+
+const init = (call, extra = {}) =>
+  call(new Request(`${BASE}/pay/init`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ tierId: 'standard', name: 'Ada', email: 'ada@example.com', ...extra })
+  }));
+
+const verify = (call, reference) => call(new Request(`${BASE}/pay/verify?reference=${encodeURIComponent(reference)}`));
+
+const webhook = (call, event, { secret = SECRET, signature } = {}) => {
+  const raw = JSON.stringify(event);
+  const sig = signature ?? createHmac('sha512', secret).update(raw).digest('hex');
+  return call(new Request(`${BASE}/pay/webhook`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-paystack-signature': sig },
+    body: raw
+  }));
+};
+
+const chargeSuccess = (reference) => ({ event: 'charge.success', data: { reference, status: 'success', amount: 150000, currency: 'NGN' } });
+
+async function startOrder(call) {
+  const res = await init(call);
+  assert.equal(res.status, 200);
+  return (await res.json()).reference;
+}
+
+test('the real tier table has the two confirmed 0x04 tickets and prices', async () => {
+  const { TIERS } = await import('./tiers.js');
+  assert.deepEqual(Object.keys(TIERS).sort(), ['couple', 'standard']);
+  assert.equal(TIERS.standard.amountKobo, 1500000);
+  assert.equal(TIERS.couple.amountKobo, 3000000);
+  assert.equal(TIERS.standard.currency, 'NGN');
+  assert.equal(TIERS.couple.currency, 'NGN');
+});
+
+test('init refuses while prices are TBA and never calls Paystack', async () => {
+  const { paystack, call } = setup({ tiers: TBA_TIERS });
+  const res = await init(call);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, 'tickets_not_on_sale');
+  assert.equal(paystack.calls.initialize.length, 0);
+});
+
+test('init takes the price from the server table, not from the request', async () => {
+  const { paystack, call } = setup();
+  const res = await init(call, { amount: 1 });
+  assert.equal(res.status, 200);
+  assert.equal(paystack.calls.initialize[0].amount, 150000);
+  const body = await res.json();
+  assert.equal(JSON.stringify(body).includes('sk_test'), false, 'secret key must never leave the server');
+});
+
+test('wrong webhook signature is rejected and issues no pass', async () => {
+  const { paystack, store, call } = setup();
+  const ref = await startOrder(call);
+  const res = await webhook(call, chargeSuccess(ref), { secret: 'sk_test_wrong' });
+  assert.equal(res.status, 401);
+  assert.equal(paystack.calls.verify.length, 0);
+  assert.equal((await store.get(orderKey(ref))).status, 'pending');
+});
+
+test('missing webhook signature is rejected', async () => {
+  const { call } = setup();
+  const ref = await startOrder(call);
+  const res = await call(new Request(`${BASE}/pay/webhook`, { method: 'POST', body: JSON.stringify(chargeSuccess(ref)) }));
+  assert.equal(res.status, 401);
+});
+
+test('amount mismatch is rejected on verify and issues no pass', async () => {
+  const { store, call } = setup({ paystack: { verifyData: (ref) => ({ status: 'success', reference: ref, amount: 100000, currency: 'NGN' }) } });
+  const ref = await startOrder(call);
+  const res = await verify(call, ref);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, 'amount_mismatch');
+  assert.equal((await store.get(orderKey(ref))).status, 'pending');
+});
+
+test('currency mismatch is rejected via the webhook too', async () => {
+  const { store, call } = setup({ paystack: { verifyData: (ref) => ({ status: 'success', reference: ref, amount: 150000, currency: 'USD' }) } });
+  const ref = await startOrder(call);
+  const res = await webhook(call, chargeSuccess(ref));
+  // A 409 is a final answer, so the webhook returns 200 and Paystack does not retry.
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).outcome, 'amount_mismatch');
+  assert.equal((await store.get(orderKey(ref))).status, 'pending');
+});
+
+test('failed payment status is rejected and issues no pass', async () => {
+  const { store, call } = setup({ paystack: { verifyData: (ref) => ({ status: 'failed', reference: ref, amount: 150000, currency: 'NGN' }) } });
+  const ref = await startOrder(call);
+  const res = await verify(call, ref);
+  assert.equal(res.status, 402);
+  assert.equal((await res.json()).error, 'payment_not_successful');
+  assert.equal((await store.get(orderKey(ref))).status, 'pending');
+});
+
+test('unknown reference is refused, so no pass can be made for a payment we did not start', async () => {
+  const { paystack, call } = setup();
+  const res = await verify(call, 'OOO_standard_not_ours');
+  assert.equal(res.status, 404);
+  assert.equal(paystack.calls.verify.length, 0);
+});
+
+test('a replayed reference gives the same pass and does not ask Paystack again', async () => {
+  const { paystack, call } = setup();
+  const ref = await startOrder(call);
+  const first = (await (await verify(call, ref)).json()).pass;
+  const second = (await (await verify(call, ref)).json()).pass;
+  assert.equal(second.code, first.code);
+  assert.equal(paystack.calls.verify.length, 1);
+});
+
+test('good path issues one pass whether the browser or the webhook asks first', async () => {
+  const { store, call } = setup();
+  const ref = await startOrder(call);
+  const fromBrowser = await (await verify(call, ref)).json();
+  const hook = await webhook(call, chargeSuccess(ref));
+  assert.equal(hook.status, 200);
+  const fromWebhookReplay = await (await verify(call, ref)).json();
+
+  assert.equal(fromBrowser.status, 'issued');
+  assert.match(fromBrowser.pass.code, /^OOO-LOS-\d{6}$/);
+  assert.equal(fromWebhookReplay.pass.code, fromBrowser.pass.code);
+  assert.equal((await store.get(orderKey(ref))).pass.code, fromBrowser.pass.code);
+});
+
+test('webhook first, then browser: the browser sees the same single pass', async () => {
+  const { paystack, call } = setup();
+  const ref = await startOrder(call);
+  await webhook(call, chargeSuccess(ref));
+  const pass = (await (await verify(call, ref)).json()).pass;
+  assert.match(pass.code, /^OOO-LOS-\d{6}$/);
+  assert.equal(paystack.calls.verify.length, 1);
+});
+
+test('non-charge webhook events are ignored', async () => {
+  const { call } = setup();
+  const res = await webhook(call, { event: 'transfer.success', data: { reference: 'x' } });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).ignored, true);
+});
+
+test('init stores only the four UTM campaign tags, trimmed and capped', async () => {
+  const { store, call } = setup();
+  const res = await init(call, {
+    utm: { utm_source: ' instagram ', utm_campaign: 'games-day', evil: '<script>', utm_content: 'x'.repeat(500) }
+  });
+  const { reference } = await res.json();
+  const order = await store.get(orderKey(reference));
+  assert.equal(order.utm.utm_source, 'instagram');
+  assert.equal(order.utm.utm_campaign, 'games-day');
+  assert.equal(order.utm.utm_content.length, 100);
+  assert.equal('evil' in order.utm, false);
+});

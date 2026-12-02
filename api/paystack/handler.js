@@ -1,0 +1,87 @@
+// Host-agnostic entry: handle(request, env, deps) -> Response.
+// Routes: POST /pay/init, GET /pay/verify?reference=, POST /pay/webhook.
+// deps lets tests inject fetch, a store, or a tiers table; production reads env.
+import { TIERS } from './tiers.js';
+import { createPaystackApi } from './paystack-api.js';
+import { isValidSignature } from './signature.js';
+import { initPayment, verifyAndIssue, json } from './orders.js';
+
+function corsHeaders(env) {
+  // TODO(owner): set ALLOWED_ORIGIN to the site's origin once the host is chosen.
+  const origin = env?.ALLOWED_ORIGIN;
+  if (!origin) return {};
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'content-type'
+  };
+}
+
+function withCors(response, env) {
+  const headers = corsHeaders(env);
+  for (const [k, v] of Object.entries(headers)) response.headers.set(k, v);
+  return response;
+}
+
+export async function handle(request, env = {}, deps = {}) {
+  const url = new URL(request.url);
+
+  if (request.method === 'OPTIONS') return withCors(new Response(null, { status: 204 }), env);
+
+  const secretKey = env.PAYSTACK_SECRET_KEY;
+  if (!secretKey && !deps.paystack) return withCors(json({ error: 'not_configured' }, 503), env);
+
+  const store = deps.store ?? env.ORDERS;
+  if (!store) return withCors(json({ error: 'order_store_not_configured' }, 503), env);
+
+  const paystack = deps.paystack ?? createPaystackApi({ secretKey, fetchImpl: deps.fetch });
+  const tiers = deps.tiers ?? TIERS;
+  const callbackUrl = deps.callbackUrl ?? env.PAYSTACK_CALLBACK_URL;
+
+  let response;
+  if (url.pathname === '/pay/init' && request.method === 'POST') {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return withCors(json({ error: 'bad_json' }, 400), env);
+    }
+    response = await initPayment({ body, paystack, store, tiers, callbackUrl });
+  } else if (url.pathname === '/pay/verify' && request.method === 'GET') {
+    const reference = url.searchParams.get('reference');
+    if (!reference) return withCors(json({ error: 'reference_required' }, 400), env);
+    const out = await verifyAndIssue({ reference, paystack, store, tiers });
+    response = json(out.body, out.httpStatus);
+  } else if (url.pathname === '/pay/webhook' && request.method === 'POST') {
+    response = await handleWebhook({ request, secretKey, paystack, store, tiers });
+  } else {
+    response = json({ error: 'not_found' }, 404);
+  }
+  return withCors(response, env);
+}
+
+// Paystack calls this server-to-server, so it sends no CORS headers.
+async function handleWebhook({ request, secretKey, paystack, store, tiers }) {
+  const raw = await request.text();
+  const signature = request.headers.get('x-paystack-signature');
+  if (!(await isValidSignature(raw, signature, secretKey))) {
+    return json({ error: 'bad_signature' }, 401);
+  }
+
+  let event;
+  try {
+    event = JSON.parse(raw);
+  } catch {
+    return json({ error: 'bad_json' }, 400);
+  }
+  if (event?.event !== 'charge.success' || !event.data?.reference) {
+    return json({ received: true, ignored: true }, 200);
+  }
+
+  // Same path as /pay/verify, so the webhook and the browser can't disagree
+  // and a replayed event returns the stored pass.
+  const out = await verifyAndIssue({ reference: event.data.reference, paystack, store, tiers });
+  // 5xx makes Paystack retry; 4xx and 2xx are final answers.
+  const status = out.httpStatus >= 500 ? 500 : 200;
+  return json({ received: true, outcome: out.body.status ?? out.body.error }, status);
+}

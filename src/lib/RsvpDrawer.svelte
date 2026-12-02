@@ -1,9 +1,11 @@
 <script>
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { fade, fly } from 'svelte/transition';
   import { cubicIn, cubicOut } from 'svelte/easing';
   import { dialogDuration } from './motion.js';
   import { dialogFocus } from './dialogFocus.js';
+  import { savedUtm } from './utm.js';
+  import { CHECKOUT_DOWN, requestCheckout, fetchPass } from './rsvpApi.js';
   import { SALES_MODE, NEXT_EVENT } from './sales.js';
 
   const salesOpen = SALES_MODE === 'open';
@@ -11,117 +13,85 @@
   export let isOpen = false;
   export let onClose = () => {};
 
-  const PAYSTACK_PUBLIC_KEY = import.meta.env.VITE_PAYSTACK_PUBLIC_KEY;
+  // Base URL of the server handler (api/paystack). Host is an open decision:
+  // unset means checkout is unavailable and nothing is charged.
+  const API_BASE = (import.meta.env.VITE_PAY_API_BASE || '').replace(/\/$/, '');
 
   let step = 1;
-  let selectedTierId = 'explorer';
+  let selectedTierId = 'standard';
   let attendeeName = '';
   let attendeeEmail = '';
-  let selectedBadge = 'Offline Legend';
+  // The pass is shown only from the server's answer (/pay/verify). Never built here.
   let confirmedPass = null;
   let paying = false;
+  // Set when the drawer opens on a Paystack return URL (?reference= or ?trxref=).
+  let returnReference = null;
+  let verifying = false;
+  let verifyError = '';
   // Inline feedback, shown in the step that owns the action (no toasts).
   let nameError = false;
   let emailError = false;
-  let cancelNote = false;
-  let checkoutUnavailable = false;
+  let checkoutError = '';
   let copied = false;
   let copiedTimer;
   onDestroy(() => clearTimeout(copiedTimer));
 
+  // Names and prices as confirmed by J03. The server's tiers table
+  // (api/paystack/tiers.js) is what actually charges and must match these.
   const TIERS = [
-    {
-      id: 'explorer',
-      name: 'Explorer Pass',
-      price: '₦15,000',
-      amountKobo: 1500000,
-      desc: 'Perfect for those who want the full disconnect experience with shared tenting.',
-      perks: [
-        '🌅 Sunrise Yoga Session',
-        '🎨 Open Canvas Painting',
-        '🏐 Games & Group Activities',
-        '🔥 Bonfire Experience',
-        '⛺ Shared Tent Accommodation',
-        '🥤 Light Refreshments'
-      ]
-    },
-    {
-      id: 'retreat',
-      name: 'Retreat Pass',
-      price: '₦20,000',
-      amountKobo: 2000000,
-      desc: 'Full experience with the added comfort and privacy of your own tent & beach picnic.',
-      perks: [
-        '🌅 Sunrise Yoga Session',
-        '🎨 Open Canvas Painting',
-        '🧺 Beach Picnic',
-        '🏐 Games & Group Activities',
-        '🔥 Bonfire Experience',
-        '⛺ Private Tent Accommodation',
-        '🥤 Light Refreshments'
-      ]
-    }
+    { id: 'standard', name: 'Standard Ticket', price: '₦15,000' },
+    { id: 'couple', name: 'Couple Ticket', price: '₦30,000' }
   ];
 
-  const BADGES = [
-    'Offline Legend',
-    'Slack Ghost',
-    'Unsent Email Survivor',
-    'No-Reply Enthusiast',
-    'Danfo Navigator'
-  ];
-
-  function handleConfirm() {
+  // Asks the server to start a payment; on success the visitor goes to Paystack.
+  async function startCheckout() {
     nameError = !attendeeName.trim();
     emailError = !attendeeEmail.trim();
-    cancelNote = false;
-    checkoutUnavailable = false;
+    checkoutError = '';
     if (nameError || emailError) return;
-
-    const tierObj = TIERS.find((t) => t.id === selectedTierId) || TIERS[0];
-
-    if (typeof PaystackPop !== 'undefined' && PAYSTACK_PUBLIC_KEY) {
-      paying = true;
-      const popup = new PaystackPop();
-      popup.newTransaction({
-        key: PAYSTACK_PUBLIC_KEY,
-        email: attendeeEmail,
-        amount: tierObj.amountKobo,
-        currency: 'NGN',
-        ref: 'OOO_' + tierObj.id + '_' + Math.floor(Math.random() * 1000000000 + 1),
-        onSuccess: (transaction) => {
-          paying = false;
-          issuePass(tierObj, transaction.reference);
-        },
-        onCancel: () => {
-          paying = false;
-          cancelNote = true;
-        }
-      });
-    } else {
-      checkoutUnavailable = true;
+    if (!API_BASE) {
+      checkoutError = CHECKOUT_DOWN;
+      return;
     }
+
+    paying = true;
+    const out = await requestCheckout(API_BASE, {
+      tierId: selectedTierId,
+      name: attendeeName.trim(),
+      email: attendeeEmail.trim(),
+      utm: savedUtm()
+    });
+    paying = false;
+    if (out.error) checkoutError = out.error;
+    else window.location.assign(out.url);
   }
 
-  function issuePass(tierObj, refCode) {
-    const passCode = 'OOO-LOS-' + Math.floor(100000 + Math.random() * 900000);
-    confirmedPass = {
-      code: passCode,
-      ref: refCode,
-      name: attendeeName,
-      email: attendeeEmail,
-      tier: tierObj.name,
-      price: tierObj.price,
-      badge: selectedBadge,
-      issuedAt: new Date().toLocaleDateString()
-    };
+  // Paystack sends the visitor back with a reference. The pass appears only if
+  // /pay/verify says issued.
+  async function checkReturn() {
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get('reference') || params.get('trxref');
+    if (!ref || !API_BASE) return;
 
-    step = 3;
+    returnReference = ref;
+    verifying = true;
+    verifyError = '';
+    window.history.replaceState(null, '', window.location.pathname);
+    const out = await fetchPass(API_BASE, ref);
+    if (out.pass) {
+      confirmedPass = out.pass;
+      step = 3;
+    } else {
+      verifyError = out.error;
+    }
+    verifying = false;
   }
+  onMount(checkReturn);
 
   function copyPassInfo() {
     if (!confirmedPass) return;
-    const text = `Out of Office Pass #${confirmedPass.code}\nRef: ${confirmedPass.ref}\nHolder: ${confirmedPass.name}\nTier: ${confirmedPass.tier}\nPrice: ${confirmedPass.price}\nBadge: ${confirmedPass.badge}`;
+    const issued = new Date(confirmedPass.issuedAt).toLocaleDateString();
+    const text = `Out of Office Pass #${confirmedPass.code}\nRef: ${confirmedPass.ref}\nHolder: ${confirmedPass.name}\nTier: ${confirmedPass.tier}\nIssued: ${issued}`;
     navigator.clipboard?.writeText(text);
     copied = true;
     clearTimeout(copiedTimer);
@@ -131,8 +101,11 @@
   function resetAndClose() {
     step = 1;
     confirmedPass = null;
+    returnReference = null;
+    verifyError = '';
     paying = false;
-    nameError = emailError = cancelNote = false;
+    nameError = emailError = false;
+    checkoutError = '';
     copied = false;
     onClose();
   }
@@ -140,7 +113,7 @@
 
 <svelte:window on:keydown={(e) => isOpen && e.key === 'Escape' && resetAndClose()} />
 
-{#if isOpen}
+{#if isOpen || returnReference}
   <div
     class="overlay"
     on:click={(e) => e.target === e.currentTarget && resetAndClose()}
@@ -159,14 +132,44 @@
     >
       <div class="sheet-header">
         <div>
-          <span class="badge">OOO 0x04 · NOVEMBER</span>
+          <span class="badge">OOO 0x04 · 20 DECEMBER</span>
           <h2 id="sheet-title" class="sheet-title">{salesOpen ? 'Claim Event Pass' : '0x04 status'}</h2>
         </div>
         <button class="close-btn" on:click={resetAndClose} aria-label="Close sheet">&times;</button>
       </div>
 
       <div class="sheet-body">
-        {#if !salesOpen}
+        {#if confirmedPass && step === 3}
+          <div class="step-pane">
+            <div class="pass-ticket">
+              <div class="ticket-top">
+                <span class="t-badge">LAGOS OOO PASS</span>
+                <span class="t-code">{confirmedPass.code}</span>
+              </div>
+              <div class="ticket-name">{confirmedPass.name}</div>
+              <div class="ticket-meta">
+                <div><span>TIER:</span> {confirmedPass.tier}</div>
+                <div><span>REF:</span> {confirmedPass.ref}</div>
+                <div><span>ISSUED:</span> {new Date(confirmedPass.issuedAt).toLocaleDateString()}</div>
+              </div>
+            </div>
+
+            <div class="btn-row">
+              <button class="sec-btn" on:click={copyPassInfo}>{copied ? 'Copied ✓' : 'Copy Pass Data'}</button>
+              <button class="primary-btn" on:click={resetAndClose}>Done</button>
+            </div>
+          </div>
+        {:else if returnReference}
+          <div class="step-pane" role="status">
+            {#if verifying}
+              <p class="closed-lede">Checking your payment…</p>
+            {:else}
+              <p class="closed-lede">{verifyError}</p>
+              <p class="closed-note">Keep your reference: <strong>{returnReference}</strong></p>
+              <button class="primary-btn" on:click={resetAndClose}>Close</button>
+            {/if}
+          </div>
+        {:else if !salesOpen}
           <div class="step-pane">
             <p class="closed-lede">
               The next Out of Office is in <strong>{NEXT_EVENT.when}</strong>.
@@ -195,13 +198,7 @@
                     <span class="tier-name">{t.name}</span>
                     <span class="tier-price">{t.price}</span>
                   </div>
-                  <p class="tier-desc">{t.desc}</p>
-                  <div class="inclusions-header">What's Included:</div>
-                  <ul class="perk-list">
-                    {#each t.perks as perk}
-                      <li>{perk}</li>
-                    {/each}
-                  </ul>
+                  <p class="tier-desc">Inclusions to be announced.</p>
                 </div>
               {/each}
             </div>
@@ -229,7 +226,7 @@
             </div>
 
             <div class="form-group">
-              <label for="attendee-email">Email Address (for Paystack Pass Receipt) *</label>
+              <label for="attendee-email">Email Address (for your Paystack receipt) *</label>
               <input
                 id="attendee-email"
                 type="email"
@@ -242,48 +239,15 @@
               {#if emailError}<p class="field-error" role="alert">Email required for your receipt.</p>{/if}
             </div>
 
-            <div class="form-group">
-              <label for="badge-select">Select Custom Badge</label>
-              <select id="badge-select" class="select" bind:value={selectedBadge}>
-                {#each BADGES as b}
-                  <option value={b}>{b}</option>
-                {/each}
-              </select>
-            </div>
-
-            {#if cancelNote}
-              <p class="field-error muted" role="status">Payment cancelled — try again whenever you're ready.</p>
-            {/if}
-            {#if checkoutUnavailable}
-              <p class="field-error" role="alert">Checkout is unavailable. No pass was issued or payment taken.</p>
+            {#if checkoutError}
+              <p class="field-error" role="alert">{checkoutError}</p>
             {/if}
 
             <div class="btn-row">
               <button class="sec-btn" on:click={() => (step = 1)}>&larr; Back</button>
-              <button class="primary-btn" on:click={handleConfirm} disabled={paying}>
-                {paying ? 'Opening Paystack…' : `Pay ${TIERS.find(t => t.id === selectedTierId)?.price} via Paystack 💳`}
+              <button class="primary-btn" on:click={startCheckout} disabled={paying}>
+                {paying ? 'Opening Paystack…' : 'Continue to Paystack →'}
               </button>
-            </div>
-          </div>
-        {:else if step === 3 && confirmedPass}
-          <div class="step-pane">
-            <div class="pass-ticket">
-              <div class="ticket-top">
-                <span class="t-badge">LAGOS OOO PASS</span>
-                <span class="t-code">{confirmedPass.code}</span>
-              </div>
-              <div class="ticket-name">{confirmedPass.name}</div>
-              <div class="ticket-meta">
-                <div><span>TIER:</span> {confirmedPass.tier} ({confirmedPass.price})</div>
-                <div><span>REF:</span> {confirmedPass.ref}</div>
-                <div><span>BADGE:</span> {confirmedPass.badge}</div>
-                <div><span>ISSUED:</span> {confirmedPass.issuedAt}</div>
-              </div>
-            </div>
-
-            <div class="btn-row">
-              <button class="sec-btn" on:click={copyPassInfo}>{copied ? 'Copied ✓' : 'Copy Pass Data'}</button>
-              <button class="primary-btn" on:click={resetAndClose}>Done</button>
             </div>
           </div>
         {/if}

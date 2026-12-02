@@ -36,3 +36,6 @@ public/audio/beach-waves.m4a
 
 # Design deck sources (large; screens are exported to docs/design/crossing/)
 OOO 0x04 — The Crossing*
+
+# Local Worker secrets (api/paystack). Never commit.
+.dev.vars

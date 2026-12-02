@@ -1,0 +1,19 @@
+# Cloudflare Worker for the /pay/* server (api/paystack).
+# Secrets are NOT in this file. Set them with:
+#   npx wrangler secret put PAYSTACK_SECRET_KEY
+# Plain settings below are placeholders: TODO(owner) confirm the host and origin.
+name = "ooo-pay"
+main = "api/paystack/worker.js"
+compatibility_date = "2026-11-01"
+
+# Order store: a KV namespace. Create it once, then paste the id below:
+#   npx wrangler kv namespace create ORDERS
+[[kv_namespaces]]
+binding = "ORDERS"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+# Site origin allowed to call /pay/* from the browser. TODO(owner): the live site URL.
+ALLOWED_ORIGIN = "https://out-of-office-ng.github.io"
+# Where Paystack sends the visitor after paying. TODO(owner): the live site URL.
+PAYSTACK_CALLBACK_URL = "https://out-of-office-ng.github.io/"

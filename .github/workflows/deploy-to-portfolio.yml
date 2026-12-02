@@ -24,6 +24,7 @@ jobs:
       - name: Build static bundle with base path 🏗️
         env:
           VITE_PAYSTACK_PUBLIC_KEY: ${{ secrets.VITE_PAYSTACK_PUBLIC_KEY }}
+          VITE_PAY_API_BASE: ${{ vars.VITE_PAY_API_BASE }}
         run: npx vite build --base=/out-of-office/
 
       - name: Build archived v1 into portfolio bundle 🗄️

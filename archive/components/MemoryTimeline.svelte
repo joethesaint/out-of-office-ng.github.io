@@ -37,7 +37,7 @@
     {
       stamp: 'OOO 0x04',
       title: '???',
-      meta: 'Up next · November',
+      meta: 'Up next · 20 December',
       note: 'The next escape is loading. Stay tuned.',
       pending: true,
       color: 'var(--muted-green)',

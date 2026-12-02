@@ -4,7 +4,7 @@
   export let visible = false;
   export let onOpenDrawer = () => {};
 
-  let selectedTier = 'explorer';
+  let selectedTier = 'standard';
   let isRipping = false;
   let ripTimer;
   onDestroy(() => clearTimeout(ripTimer));
@@ -89,7 +89,7 @@
           </div>
           <div class="detail-block">
             <span class="detail-label">DATE</span>
-            <div>NOVEMBER &middot; TBA</div>
+            <div>20 DECEMBER &middot; VENUE TBA</div>
           </div>
           <div class="detail-block">
             <span class="detail-label">BOARDING</span>
@@ -111,22 +111,22 @@
           <div class="seat-badge">SEAT: 1A</div>
           <div class="barcode"></div>
           <div class="tier-selector">
-            <button class="tier-btn" class:active={selectedTier === 'explorer'} on:click={() => selectedTier = 'explorer'}>
-              <span class="tier-name">Explorer</span>
+            <button class="tier-btn" class:active={selectedTier === 'standard'} on:click={() => selectedTier = 'standard'}>
+              <span class="tier-name">Standard</span>
               <span class="tier-price">&#8358;15,000</span>
             </button>
-            <button class="tier-btn" class:active={selectedTier === 'retreat'} on:click={() => selectedTier = 'retreat'}>
-              <span class="tier-name">Retreat</span>
-              <span class="tier-price">&#8358;20,000</span>
+            <button class="tier-btn" class:active={selectedTier === 'couple'} on:click={() => selectedTier = 'couple'}>
+              <span class="tier-name">Couple</span>
+              <span class="tier-price">&#8358;30,000</span>
             </button>
           </div>
           <button class="claim-btn ui-action" on:click={openPass}>
-            Claim {selectedTier === 'explorer' ? 'Explorer' : 'Retreat'} Pass &rarr;
+            Claim {selectedTier === 'couple' ? 'Couple' : 'Standard'} Ticket &rarr;
           </button>
           <div class="secure-text">Secured by Paystack</div>
         {:else}
           <div class="stub-header">PREVIEW · NOT AN ISSUED PASS</div>
-          <div class="seat-badge">0x04 · NOVEMBER</div>
+          <div class="seat-badge">0x04 · 20 DECEMBER</div>
           <p class="closed-copy">Not on sale yet.</p>
           <button class="claim-btn ui-action" on:click={openPass}>0x04 status &rarr;</button>
         {/if}

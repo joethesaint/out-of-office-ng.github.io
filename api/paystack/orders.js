@@ -1,0 +1,113 @@
+// Core payment logic. A pass is created only here, and only after Paystack's
+// verify API says the money arrived for the right amount and currency.
+import { findTier } from './tiers.js';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'];
+
+// Keeps only the four campaign tags, short strings. Stored for attribution only.
+export function sanitizeUtm(input) {
+  const out = {};
+  if (!input || typeof input !== 'object') return out;
+  for (const key of UTM_KEYS) {
+    const value = typeof input[key] === 'string' ? input[key].trim().slice(0, 100) : '';
+    if (value) out[key] = value;
+  }
+  return out;
+}
+export const orderKey = (reference) => `order:${reference}`;
+
+export function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+  });
+}
+
+function randomHex(bytes) {
+  const buf = crypto.getRandomValues(new Uint8Array(bytes));
+  return [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function randomSixDigits() {
+  const buf = crypto.getRandomValues(new Uint32Array(1));
+  return String(100000 + (buf[0] % 900000));
+}
+
+export async function initPayment({ body, paystack, store, tiers, callbackUrl }) {
+  const tier = findTier(body?.tierId, tiers);
+  if (!tier) return json({ error: 'unknown_tier' }, 400);
+
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim() : '';
+  if (!name || !EMAIL_RE.test(email)) return json({ error: 'name_and_email_required' }, 400);
+
+  // Prices are TBA until the owner sets them: refuse rather than charge a guess.
+  if (!Number.isInteger(tier.amountKobo) || tier.amountKobo <= 0) {
+    return json({ error: 'tickets_not_on_sale' }, 409);
+  }
+
+  const reference = `OOO_${tier.id}_${randomHex(12)}`;
+  const payload = {
+    email,
+    amount: tier.amountKobo,
+    currency: tier.currency,
+    reference,
+    metadata: { tier_id: tier.id }
+  };
+  if (callbackUrl) payload.callback_url = callbackUrl;
+
+  const res = await paystack.initialize(payload);
+  if (!res.ok || res.json?.status !== true) return json({ error: 'payment_init_failed' }, 502);
+
+  await store.put(orderKey(reference), {
+    reference,
+    tierId: tier.id,
+    tierName: tier.name,
+    name,
+    email,
+    amountKobo: tier.amountKobo,
+    currency: tier.currency,
+    utm: sanitizeUtm(body.utm),
+    status: 'pending',
+    pass: null
+  });
+
+  return json({
+    reference,
+    authorization_url: res.json.data.authorization_url,
+    access_code: res.json.data.access_code
+  });
+}
+
+// Returns { httpStatus, body }. Replaying a reference returns the stored pass
+// without calling Paystack again, so each order gets exactly one pass code.
+export async function verifyAndIssue({ reference, paystack, store, tiers }) {
+  const order = typeof reference === 'string' ? await store.get(orderKey(reference)) : null;
+  if (!order) return { httpStatus: 404, body: { error: 'unknown_reference' } };
+  if (order.status === 'issued') return { httpStatus: 200, body: { status: 'issued', pass: order.pass } };
+
+  const res = await paystack.verify(reference);
+  if (!res.ok || res.json?.status !== true) return { httpStatus: 502, body: { error: 'verify_failed' } };
+
+  const data = res.json.data || {};
+  if (data.status !== 'success') {
+    return { httpStatus: 402, body: { error: 'payment_not_successful', status: data.status ?? null } };
+  }
+
+  const tier = findTier(order.tierId, tiers);
+  const amountOk = data.amount === order.amountKobo && tier && data.amount === tier.amountKobo;
+  if (data.reference !== reference || !amountOk || data.currency !== order.currency) {
+    return { httpStatus: 409, body: { error: 'amount_mismatch' } };
+  }
+
+  const pass = {
+    code: `OOO-LOS-${randomSixDigits()}`,
+    ref: reference,
+    name: order.name,
+    tier: order.tierName,
+    issuedAt: new Date().toISOString()
+  };
+  await store.put(orderKey(reference), { ...order, status: 'issued', pass });
+  return { httpStatus: 200, body: { status: 'issued', pass } };
+}
