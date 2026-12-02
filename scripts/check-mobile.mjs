@@ -6,6 +6,7 @@
 import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
 import { NEXT_EVENT, SALES_MODE } from '../src/lib/sales.js';
+import { frames, emulateOldSafari, widestScroll, newPage, openArchiveVideo } from './check-mobile-helpers.mjs';
 
 const base = process.env.UX_BASE_URL || 'http://127.0.0.1:5174';
 const COMMUNITY = 'https://chat.whatsapp.com/IGeVwvbkusyFPIPA2saXKs';
@@ -21,58 +22,6 @@ const profiles = [
 const results = [];
 const record = (engine, check, outcome, detail = '') => results.push({ engine, check, outcome, ...(detail && { detail }) });
 
-const frames = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-
-// Safari before 16 has no `overflow: clip`: it ignores the declaration and any
-// @supports (overflow: clip) block. Strip both, then measure the real page.
-function emulateOldSafari() {
-  const walk = list => {
-    for (let i = list.cssRules.length - 1; i >= 0; i--) {
-      const rule = list.cssRules[i];
-      if (rule instanceof CSSSupportsRule && /overflow[^)]*clip/.test(rule.conditionText)) { list.deleteRule(i); continue; }
-      if (rule.cssRules) walk(rule);
-      if (rule.style) for (const prop of ['overflow', 'overflow-x', 'overflow-y']) if (rule.style.getPropertyValue(prop).includes('clip')) rule.style.removeProperty(prop);
-    }
-  };
-  for (const sheet of document.styleSheets) { try { walk(sheet); } catch { /* cross-origin sheet */ } }
-}
-
-// Walk the page so scroll-revealed content lays out, keeping the widest scrollWidth.
-async function widestScroll(page) {
-  return page.evaluate(async () => {
-    let widest = 0;
-    for (let y = 0; y <= document.documentElement.scrollHeight; y += innerHeight * .7) {
-      scrollTo(0, y);
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      widest = Math.max(widest, document.documentElement.scrollWidth);
-    }
-    scrollTo(0, 0);
-    return { widest, viewport: document.documentElement.clientWidth };
-  });
-}
-
-async function newPage(browser, profile, options = {}) {
-  const context = await browser.newContext({ viewport: { width: profile.width, height: profile.height }, hasTouch: profile.width < 600, ...options });
-  // Never send real analytics from a test run.
-  await context.route(/gc\.zgo\.at|goatcounter\.com/, route => route.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
-  const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', error => errors.push(`pageerror: ${error.message}`));
-  page.on('console', message => message.type() === 'error' && errors.push(`console: ${message.text().split('\n')[0]}`));
-  return { context, page, errors };
-}
-
-async function openArchiveVideo(page) {
-  await page.locator('.deck').scrollIntoViewIfNeeded();
-  const next = page.getByRole('button', { name: 'Next edition', exact: true });
-  while (!/Open Canvas/.test(await page.locator('.edition-card.front').innerText())) await next.click();
-  const watch = page.getByRole('button', { name: /^Watch Open Canvas/ });
-  await watch.focus();
-  await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Open Canvas' });
-  await dialog.waitFor();
-  return { watch, dialog };
-}
 
 async function checkVideo(engine, browser, profile, reducedMotion) {
   const label = `video ${profile.width}px${reducedMotion === 'reduce' ? ' reduced-motion' : ''}`;
