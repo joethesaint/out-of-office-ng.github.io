@@ -17,3 +17,9 @@ id = "2dc7b590201c4190ae65e4cb1432d21d"
 ALLOWED_ORIGIN = "https://out-of-office-ng.github.io"
 # Where Paystack sends the visitor after paying. TODO(owner): the live site URL.
 PAYSTACK_CALLBACK_URL = "https://out-of-office-ng.github.io/"
+
+# Workers Logs on. Without this block, the next `wrangler deploy` can switch
+# them off again. Invocation logs are the per-request entries.
+[observability.logs]
+enabled = true
+invocation_logs = true
