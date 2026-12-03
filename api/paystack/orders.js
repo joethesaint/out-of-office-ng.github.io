@@ -81,6 +81,26 @@ export async function initPayment({ body, paystack, store, tiers, callbackUrl })
   });
 }
 
+// Card fees can be passed to the buyer, so Paystack's `amount` (what was paid)
+// can be above the price. `requested_amount` is the price the merchant asked
+// for, before fees. Paystack's documented cap on local fees is NGN 2,000
+// (200000 kobo); this limit is a little above it, so a legitimate fee passes.
+export const MAX_FEE_KOBO = 250000;
+
+// All amounts are integers in kobo. Without requested_amount, fall back to the
+// strict rule: the paid amount must equal the tier price exactly.
+export function amountOk(data, order, tier) {
+  if (!tier) return false;
+  const requested = data.requested_amount;
+  if (requested === undefined || requested === null) {
+    return data.amount === order.amountKobo && data.amount === tier.amountKobo;
+  }
+  if (!Number.isInteger(requested) || requested !== order.amountKobo || requested !== tier.amountKobo) {
+    return false;
+  }
+  return Number.isInteger(data.amount) && data.amount >= requested && data.amount - requested <= MAX_FEE_KOBO;
+}
+
 // Returns { httpStatus, body }. Replaying a reference returns the stored pass
 // without calling Paystack again, so each order gets exactly one pass code.
 export async function verifyAndIssue({ reference, paystack, store, tiers, meta }) {
@@ -97,8 +117,7 @@ export async function verifyAndIssue({ reference, paystack, store, tiers, meta }
   }
 
   const tier = findTier(order.tierId, tiers);
-  const amountOk = data.amount === order.amountKobo && tier && data.amount === tier.amountKobo;
-  if (data.reference !== reference || !amountOk || data.currency !== order.currency) {
+  if (data.reference !== reference || !amountOk(data, order, tier) || data.currency !== order.currency) {
     return { httpStatus: 409, body: { error: 'amount_mismatch' } };
   }
 

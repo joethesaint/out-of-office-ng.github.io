@@ -198,3 +198,87 @@ test('init stores only the four UTM campaign tags, trimmed and capped', async ()
   assert.equal(order.utm.utm_content.length, 100);
   assert.equal('evil' in order.utm, false);
 });
+
+// Card fee passed to the buyer: Paystack's amount is price + fee, and requested_amount is the price.
+const FEE = 3000; // NGN 30, under the 250000 kobo limit
+const withFee = (ref, { requested = 150000, amount = 150000 + FEE, currency = 'NGN' } = {}) =>
+  ({ status: 'success', reference: ref, requested_amount: requested, amount, currency });
+const noRequested = (ref, amount, currency = 'NGN') => ({ status: 'success', reference: ref, amount, currency });
+
+test('paid = price + card fee issues a pass', async () => {
+  const { store, call } = setup({ paystack: { verifyData: (ref) => withFee(ref) } });
+  const ref = await startOrder(call);
+  const res = await verify(call, ref);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.status, 'issued');
+  assert.match(body.pass.code, /^OOO-LOS-\d{6}$/);
+  assert.equal((await store.get(orderKey(ref))).status, 'issued');
+});
+
+test('requested amount that is not the tier price is refused (409 amount_mismatch)', async () => {
+  const { store, call } = setup({ paystack: { verifyData: (ref) => withFee(ref, { requested: 140000, amount: 140000 + FEE }) } });
+  const ref = await startOrder(call);
+  const res = await verify(call, ref);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, 'amount_mismatch');
+  assert.equal((await store.get(orderKey(ref))).status, 'pending');
+});
+
+test('paid less than the requested amount is refused', async () => {
+  const { store, call } = setup({ paystack: { verifyData: (ref) => withFee(ref, { amount: 149999 }) } });
+  const ref = await startOrder(call);
+  const res = await verify(call, ref);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, 'amount_mismatch');
+  assert.equal((await store.get(orderKey(ref))).status, 'pending');
+});
+
+test('a fee above the cap is refused', async () => {
+  const { call } = setup({ paystack: { verifyData: (ref) => withFee(ref, { amount: 150000 + 250001 }) } });
+  const ref = await startOrder(call);
+  const res = await verify(call, ref);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, 'amount_mismatch');
+});
+
+test('a non-integer paid amount is refused', async () => {
+  const { call } = setup({ paystack: { verifyData: (ref) => withFee(ref, { amount: 153000.5 }) } });
+  const ref = await startOrder(call);
+  assert.equal((await verify(call, ref)).status, 409);
+});
+
+test('without requested_amount, paid = price is issued (old strict rule)', async () => {
+  const { call } = setup({ paystack: { verifyData: (ref) => noRequested(ref, 150000) } });
+  const ref = await startOrder(call);
+  const res = await verify(call, ref);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).status, 'issued');
+});
+
+test('without requested_amount, paid = price + fee is refused (old strict rule)', async () => {
+  const { store, call } = setup({ paystack: { verifyData: (ref) => noRequested(ref, 150000 + FEE) } });
+  const ref = await startOrder(call);
+  const res = await verify(call, ref);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, 'amount_mismatch');
+  assert.equal((await store.get(orderKey(ref))).status, 'pending');
+});
+
+test('a replayed reference with a card fee returns the same pass and does not ask Paystack again', async () => {
+  const { paystack, call } = setup({ paystack: { verifyData: (ref) => withFee(ref) } });
+  const ref = await startOrder(call);
+  const first = (await (await verify(call, ref)).json()).pass;
+  const second = (await (await verify(call, ref)).json()).pass;
+  assert.equal(second.code, first.code);
+  assert.equal(paystack.calls.verify.length, 1);
+});
+
+test('wrong currency is refused even when the fee amount is right', async () => {
+  const { store, call } = setup({ paystack: { verifyData: (ref) => withFee(ref, { currency: 'USD' }) } });
+  const ref = await startOrder(call);
+  const res = await verify(call, ref);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, 'amount_mismatch');
+  assert.equal((await store.get(orderKey(ref))).status, 'pending');
+});
