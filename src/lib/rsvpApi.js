@@ -1,16 +1,8 @@
 // Requests to the /pay/* server (api/paystack). No UI here: each call returns
 // either a result or the message to show, so RsvpDrawer keeps its own state.
 import { trackCheckoutStart } from './pixel.js';
+import { VERIFY_UNREACHABLE, VERIFY_FALLBACK, VERIFY_MESSAGES } from './verifyMessages.js';
 export const CHECKOUT_DOWN = 'Checkout is unavailable. No pass was issued or payment taken.';
-export const VERIFY_UNREACHABLE = 'We could not reach the pass service. Try again in a minute.';
-export const VERIFY_FALLBACK =
-  'We could not confirm this payment yet. Try again in a minute, or contact the organisers with your reference.';
-
-export const VERIFY_MESSAGES = {
-  payment_not_successful: 'This payment did not go through. No pass was issued.',
-  amount_mismatch: 'The payment did not match the pass price, so no pass was issued. Contact the organisers with your reference.',
-  unknown_reference: 'We have no record of this payment, so no pass was issued.'
-};
 
 // Asks the server to start a payment. The price is looked up there, never sent from here.
 // Resolves to { url } (send the visitor to Paystack) or { error }.
