@@ -10,7 +10,7 @@ compatibility_date = "2026-11-01"
 #   npx wrangler kv namespace create ORDERS
 [[kv_namespaces]]
 binding = "ORDERS"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "2dc7b590201c4190ae65e4cb1432d21d"
 
 [vars]
 # Site origin allowed to call /pay/* from the browser. TODO(owner): the live site URL.
