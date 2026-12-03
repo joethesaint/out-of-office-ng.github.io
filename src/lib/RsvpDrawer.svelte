@@ -203,6 +203,7 @@
               {/each}
             </div>
             <button class="primary-btn" on:click={() => (step = 2)}>Continue to Attendee Details &rarr;</button>
+            <p class="closed-note">No refunds. Passes can be transferred: see FAQ.</p>
           </div>
         {:else if step === 2}
           <div class="step-pane">
