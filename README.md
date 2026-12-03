@@ -64,6 +64,23 @@ Because of that:
 - Never push `v1` except for safety fixes.
 - Never move the `v1.0` tag.
 
+### How each part deploys
+
+- **The site (GitHub Pages).** Every push to `main` runs
+  `.github/workflows/deploy-pages.yml`. If that run fails with a GitHub 502,
+  re-run the job, then check the live page itself, not the green tick.
+- **The Worker (`ooo-pay`).** Pages does not deploy it. The root
+  `wrangler.toml` defines it. The owner, or a session the owner names,
+  deploys it by hand from `main` with `npx wrangler deploy`. The steps are in
+  [`api/paystack/README.md`](api/paystack/README.md#go-live-j03).
+- **Secrets.** `PAYSTACK_SECRET_KEY` is set in the Cloudflare account, never in
+  the repo or in `wrangler.toml`. Do not commit it.
+- **Pull requests.** A PR must target `main` before it merges. A PR opened on
+  another PR's branch keeps that branch as its base, so merging it lands the
+  change there, not on `main`.
+- **After any change that should be live,** check the live page, or the file the
+  live site serves, before calling it done.
+
 ## UX review branch
 
 The Playground-inspired implementation notes are in

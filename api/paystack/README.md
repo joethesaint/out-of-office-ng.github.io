@@ -18,6 +18,8 @@ node --test api/paystack/paystack.test.js
 
 ## Go live (J03)
 
+Where each part deploys, and the rule for secrets, is in "How each part deploys" in the root `README.md`.
+
 The code is ready. Going live is only keys, the webhook URL and the sales switch. The prices are set (see step 7).
 
 1. **Create the order store (once):** `npx wrangler kv namespace create ORDERS`. Paste the printed `id` into `wrangler.toml` in place of `REPLACE_WITH_KV_NAMESPACE_ID`.
