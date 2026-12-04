@@ -9,6 +9,7 @@
     { question: 'When and where is the next one?', answer: `The next edition is planned for ${NEXT_EVENT.when}. The exact date and venue are still to be announced.` },
     { question: 'Can I buy a pass yet?', answer: 'Passes for 0x04 are not on sale yet. Ticket details and prices will be shared when they are confirmed.' },
     { question: 'What should I bring, and how do I get there?', answer: 'The programme, what to bring and any transport details will be shared once the venue is confirmed. Previous editions do not confirm the plans for 0x04.' },
+    { question: 'Refunds and transfers', answer: 'Passes are not refundable. You can pass yours on to a friend: tell us their name before the event, on Instagram at @outofoffice_ng.' },
   ];
 </script>
 
