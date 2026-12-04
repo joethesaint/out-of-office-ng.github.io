@@ -13,6 +13,7 @@
   const loadPhotoShowcase = () => import('./lib/PhotoShowcaseCarousel.svelte');
   const loadScheduleFAQ = () => import('./lib/ScheduleFAQ.svelte');
   const loadTickets = () => import('./lib/Tickets.svelte');
+  const loadFindPass = () => import('./lib/FindMyPass.svelte');
   const loadPlaylist = () => import('./lib/Playlist.svelte');
   const loadFooter = () => import('./lib/PageFooter.svelte');
   const loadAbout = () => import('./lib/AboutEvent.svelte');
@@ -119,6 +120,7 @@
       <ScrollReveal><LazySection load={loadPhotoShowcase} /></ScrollReveal>
       <LazySection load={loadScheduleFAQ} />
       <ScrollReveal let:visible><LazySection load={loadTickets} props={{ visible, onOpenDrawer: openDrawer }} /></ScrollReveal>
+      <ScrollReveal><LazySection load={loadFindPass} /></ScrollReveal>
       <ScrollReveal let:visible><LazySection load={loadPlaylist} props={{ visible }} /></ScrollReveal>
     </div>
   </main>
